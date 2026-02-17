@@ -22,7 +22,7 @@ void handleGameLogic() {
 void updateInvincibility() {
     if (gs.score >= gs.nextInvincibilityLevel && !gs.invincibilityUsed) {
         gs.invincibilityAvailable = true;
-        gs.gaugeProgress = 5;
+        gs.gaugeProgress = 100;
     }
 
     if (gs.invincibilityAvailable && digitalRead(INVINCIBILITY_PIN) == LOW) {
@@ -43,11 +43,11 @@ void updateInvincibility() {
     if (gs.score < gs.nextInvincibilityLevel) {
         gs.gaugeProgress = map(gs.score,
             gs.nextInvincibilityLevel - INVINCIBILITY_LEVEL_INCREMENT,
-            gs.nextInvincibilityLevel, 0, 5);
+            gs.nextInvincibilityLevel, 0, 100);
     } else if (gs.allowGaugeProgress && gs.invincibilityUsed) {
         int since = gs.score - gs.nextInvincibilityLevel;
         if (since >= 0 && since <= INVINCIBILITY_LEVEL_INCREMENT) {
-            gs.gaugeProgress = map(since, 0, INVINCIBILITY_LEVEL_INCREMENT, 0, 5);
+            gs.gaugeProgress = map(since, 0, INVINCIBILITY_LEVEL_INCREMENT, 0, 100);
         }
         if (since >= INVINCIBILITY_LEVEL_INCREMENT) {
             gs.invincibilityUsed = false;
@@ -98,7 +98,12 @@ void applyPhysics() {
     }
 
     if (!gs.jumpHeld) {
-        gs.dinoVelocity += GRAVITY;
+        // Fast-fall: if falling and button released, apply extra gravity
+        if (gs.dinoVelocity > 0 && !btnHeld) {
+            gs.dinoVelocity += GRAVITY * 2;
+        } else {
+            gs.dinoVelocity += GRAVITY;
+        }
     }
 
     gs.dinoY += gs.dinoVelocity;
@@ -111,6 +116,53 @@ void applyPhysics() {
     }
 }
 
+// =============================================================================
+// SMART OBSTACLE SPAWNING
+//
+// 1. Find a spawn X that keeps at least OBS_MIN_GAP from all other obstacles
+// 2. If the nearest neighbor is close and tall, cap this obstacle's height
+//    so the player can realistically jump both
+// =============================================================================
+
+static void spawnObstacle(int idx) {
+    // Find the rightmost obstacle (excluding this one) to space from
+    float rightmostX = 0;
+    for (int j = 0; j < gs.activeObstacles; j++) {
+        if (j == idx) continue;
+        if (obs.x[j] > rightmostX) rightmostX = obs.x[j];
+    }
+
+    // Ensure minimum gap from the rightmost obstacle
+    float minSpawnX = rightmostX + OBS_WIDTH + gs.currentMinGap;
+    if (minSpawnX < SCR_W) minSpawnX = SCR_W;
+
+    obs.x[idx] = random((int)minSpawnX, (int)minSpawnX + 120);
+
+    // Find the nearest neighbor and its distance
+    float nearestDist = 9999;
+    int nearestHeight = 0;
+    for (int j = 0; j < gs.activeObstacles; j++) {
+        if (j == idx) continue;
+        float dist = obs.x[idx] - obs.x[j];
+        if (dist < 0) dist = -dist;
+        if (dist < nearestDist) {
+            nearestDist = dist;
+            nearestHeight = GROUND_Y - obs.topY[j];
+        }
+    }
+
+    // If neighbor is close and tall, cap this obstacle's height
+    // (only applies when min gap is active)
+    int maxH = OBS_MAX_HEIGHT;
+    if (gs.currentMinGap > 0 && nearestDist < OBS_CLOSE_THRESHOLD && nearestHeight > OBS_CLOSE_MAX_HEIGHT) {
+        maxH = OBS_CLOSE_MAX_HEIGHT;
+    }
+
+    int minTopY = GROUND_Y - maxH;
+    int maxTopY = GROUND_Y - OBS_MIN_HEIGHT;
+    obs.topY[idx] = random(minTopY, maxTopY);
+}
+
 void updateObstacles() {
     updateSpeedAndCount();
 
@@ -119,8 +171,7 @@ void updateObstacles() {
 
         if (obs.x[i] < -OBS_WIDTH) {
             if (i < gs.maxObstacles) {
-                obs.x[i] = random(SCR_W, SCR_W + 150);
-                obs.topY[i] = random(GROUND_Y - OBS_MAX_HEIGHT, GROUND_Y - OBS_MIN_HEIGHT);
+                spawnObstacle(i);
             } else {
                 obs.x[i] = SCR_W + 200;
             }
@@ -134,18 +185,42 @@ void updateObstacles() {
 }
 
 void updateSpeedAndCount() {
+    // 14 difficulty tiers — gentle ramp to 25, then brutal spike
     if (gs.score >= 100) {
-        gs.maxObstacles = 5; gs.obstacleSpeed = 9.0;
-    } else if (gs.score >= 80) {
-        gs.maxObstacles = 5; gs.obstacleSpeed = 8.0;
+        gs.maxObstacles = 5; gs.obstacleSpeed = 11.0; gs.currentMinGap = 0;
+        if (!gs.bonusAwarded) {
+            gs.tokens += 50;
+            gs.tokensEarnedThisRun += 50;
+            gs.bonusAwarded = true;
+            saveHatData();
+        }
+    } else if (gs.score >= 85) {
+        gs.maxObstacles = 5; gs.obstacleSpeed = 10.5; gs.currentMinGap = 0;
+    } else if (gs.score >= 70) {
+        gs.maxObstacles = 5; gs.obstacleSpeed = 10.0; gs.currentMinGap = 0;
     } else if (gs.score >= 60) {
-        gs.maxObstacles = 4; gs.obstacleSpeed = 7.5;
+        gs.maxObstacles = 5; gs.obstacleSpeed = 9.5;  gs.currentMinGap = 0;
+    } else if (gs.score >= 50) {
+        gs.maxObstacles = 4; gs.obstacleSpeed = 9.0;  gs.currentMinGap = 0;
     } else if (gs.score >= 40) {
-        gs.maxObstacles = 3; gs.obstacleSpeed = 6.5;
+        gs.maxObstacles = 4; gs.obstacleSpeed = 8.5;  gs.currentMinGap = 0;
+    } else if (gs.score >= 35) {
+        gs.maxObstacles = 3; gs.obstacleSpeed = 8.0;  gs.currentMinGap = 0;
+    } else if (gs.score >= 30) {
+        gs.maxObstacles = 3; gs.obstacleSpeed = 7.5;  gs.currentMinGap = 0;
+    } else if (gs.score >= 25) {
+        // === SPIKE ===
+        gs.maxObstacles = 3; gs.obstacleSpeed = 7.0;  gs.currentMinGap = 0;
     } else if (gs.score >= 20) {
-        gs.maxObstacles = 2; gs.obstacleSpeed = 6.0;
+        gs.maxObstacles = 2; gs.obstacleSpeed = 5.5;  gs.currentMinGap = OBS_MIN_GAP;
+    } else if (gs.score >= 15) {
+        gs.maxObstacles = 1; gs.obstacleSpeed = 5.2;  gs.currentMinGap = OBS_MIN_GAP;
     } else if (gs.score >= 10) {
-        gs.maxObstacles = 1; gs.obstacleSpeed = 5.5;
+        gs.maxObstacles = 1; gs.obstacleSpeed = 5.0;  gs.currentMinGap = OBS_MIN_GAP;
+    } else if (gs.score >= 5) {
+        gs.maxObstacles = 1; gs.obstacleSpeed = 4.7;  gs.currentMinGap = OBS_MIN_GAP;
+    } else {
+        gs.maxObstacles = 1; gs.obstacleSpeed = 4.5;  gs.currentMinGap = OBS_MIN_GAP;
     }
 
     if (gs.activeObstacles < gs.maxObstacles) {
@@ -156,10 +231,13 @@ void updateSpeedAndCount() {
 void checkCollisions() {
     if (gs.invincible) return;
 
-    int hbX = DINO_START_X + 6;
-    int hbW = DINO_WIDTH - 12;
-    int hbY = gs.dinoY + 6;
-    int hbH = DINO_HEIGHT - 10;
+    // Hitbox uses visual position (with DINO_VISUAL_OFFSET) so collision
+    // matches what the player sees on screen
+    // Small centered hitbox — very forgiving
+    int hbW = 10;
+    int hbH = 12;
+    int hbX = DINO_START_X + (DINO_WIDTH - hbW) / 2;
+    int hbY = gs.dinoY + DINO_VISUAL_OFFSET + (DINO_HEIGHT - hbH) / 2;
 
     for (int i = 0; i < gs.maxObstacles; i++) {
         int ox = (int)obs.x[i];
@@ -175,20 +253,15 @@ void checkCollisions() {
                     saveHighScore();
                 }
 
-                // Award tokens
-                gs.tokensEarnedThisRun = gs.score / TOKENS_PER_AWARD;
-                gs.tokens += gs.tokensEarnedThisRun;
+                // Award tokens for obstacles cleared
+                int obstacleTokens = gs.score / TOKENS_PER_AWARD;
+                gs.tokensEarnedThisRun += obstacleTokens;
+                gs.tokens += obstacleTokens;
                 saveHatData();
 
-                if (gs.score >= 100) {
-                    gs.currentScreen = SPECIAL_DEATH_ANIMATION;
-                    gs.specialDeathStartTime = millis();
-                    screenNeedsFullDraw = true;
-                    specialPromptDrawn = false;
-                } else {
-                    gs.currentScreen = GAME_OVER;
-                    screenNeedsFullDraw = true;
-                }
+                // Go to freeze frame first — let player see where they died
+                gs.currentScreen = DEATH_FREEZE;
+                gs.deathFreezeStartTime = millis();
                 return;
             }
         }

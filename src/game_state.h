@@ -46,6 +46,10 @@ extern int prevActiveObs;
 extern int lastRainbowIdx;
 extern bool specialPromptDrawn;
 
+// Extras menu reset tracking
+extern unsigned long resetHoldStart;
+extern bool resetComplete;
+
 // =============================================================================
 // FUNCTIONS
 // =============================================================================
@@ -55,3 +59,4 @@ void loadHighScore();
 void saveHighScore();
 void loadHatData();
 void saveHatData();
+void resetAllData();

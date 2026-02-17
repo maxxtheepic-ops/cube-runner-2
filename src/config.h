@@ -7,6 +7,7 @@
 #define INVINCIBILITY_PIN   5   // B button = Invincibility / Back
 #define UP_PIN              2   // UP button = Menu navigate up
 #define DOWN_PIN            3   // DOWN button = Menu navigate down
+#define OPTIONS_PIN         46  // OPTIONS button = Hold to reset in Extras
 
 #define SCR_W  320
 #define SCR_H  170
@@ -50,14 +51,17 @@
 
 #define DINO_JUMP_POWER 16
 #define GRAVITY         2
-#define MAX_JUMP_DURATION 300
+#define MAX_JUMP_DURATION 400
 
 #define MAX_OBSTACLES   5
 #define OBS_WIDTH       20
 #define OBS_MIN_HEIGHT  40
 #define OBS_MAX_HEIGHT  110
+#define OBS_MIN_GAP     60   // Minimum pixel gap between obstacles
+#define OBS_CLOSE_THRESHOLD 120  // If gap < this, cap the shorter one's height
+#define OBS_CLOSE_MAX_HEIGHT 90  // Max height for an obstacle near a tall neighbor
 
-#define INVINCIBILITY_LEVEL_INCREMENT 30
+#define INVINCIBILITY_LEVEL_INCREMENT 25
 #define INVINCIBILITY_DURATION 3000
 
 #define FRAME_INTERVAL       33
@@ -65,6 +69,7 @@
 #define JUMP_GRACE_PERIOD    100
 #define BUFFER_TIME_WINDOW   200
 #define SPECIAL_DEATH_DELAY  3000
+#define DEATH_FREEZE_DELAY   1000  // Show where player died before game over
 
 #define SPECIAL_PATTERN_WIDTH  24
 #define SPECIAL_PATTERN_HEIGHT 11
@@ -78,3 +83,8 @@
 // =============================================================================
 #define NUM_HATS        5
 #define TOKENS_PER_AWARD 10
+
+// Head start config
+#define NUM_HEAD_STARTS    2
+#define HEAD_START_PRICE_1 50    // Level 25
+#define HEAD_START_PRICE_2 100   // Level 50

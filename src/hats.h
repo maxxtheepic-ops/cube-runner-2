@@ -10,10 +10,10 @@
 // =============================================================================
 
 static const uint8_t hat_cap[][2] = {
-    {5,2}, {6,2},                                       // dome
-    {3,3}, {4,3}, {5,3}, {6,3}, {7,3}, {8,3}            // brim
+    {5,2}, {6,2},                        // dome
+    {5,3}, {6,3}, {7,3}, {8,3}           // brim (right side only)
 };
-static const int hat_cap_count = 8;
+static const int hat_cap_count = 6;
 
 static const uint8_t hat_tophat[][2] = {
     {5,0}, {6,0},                                        // top

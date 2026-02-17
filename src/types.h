@@ -14,7 +14,8 @@ enum GameScreen {
     EXTRAS_MENU,
     CREDITS_SCREEN,
     SPECIAL_DEATH_ANIMATION,
-    HATS_MENU
+    HATS_MENU,
+    DEATH_FREEZE
 };
 
 struct GameState {
@@ -28,6 +29,7 @@ struct GameState {
     float obstacleSpeed = 4.0;
     int maxObstacles = 1;
     int activeObstacles = 1;
+    int currentMinGap = OBS_MIN_GAP;
 
     bool jumpHeld = false;
     bool jumpBuffered = false;
@@ -49,6 +51,7 @@ struct GameState {
     int menuSelection = 0;
 
     unsigned long specialDeathStartTime = 0;
+    unsigned long deathFreezeStartTime = 0;
 
     // Hat system
     int tokens = 0;
@@ -56,6 +59,12 @@ struct GameState {
     int8_t equippedHat = -1;     // -1 = none, 0-4 = hat index
     int hatMenuSelection = 0;
     int tokensEarnedThisRun = 0;
+    bool bonusAwarded = false;
+
+    // Head start system
+    uint8_t ownedHeadStarts = 0;   // bitmask: bit 0 = lvl 25, bit 1 = lvl 50
+    int8_t equippedHeadStart = -1; // -1 = none, 0 = lvl 25, 1 = lvl 50
+    int extrasSelection = 0;       // cursor in extras menu
 };
 
 struct Obstacles {

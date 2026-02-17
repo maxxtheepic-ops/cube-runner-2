@@ -28,6 +28,7 @@ void setup() {
     pinMode(INVINCIBILITY_PIN, INPUT_PULLUP);
     pinMode(UP_PIN, INPUT_PULLUP);
     pinMode(DOWN_PIN, INPUT_PULLUP);
+    pinMode(OPTIONS_PIN, INPUT_PULLUP);
 
     Serial.println("Initializing display...");
     tft.init();
@@ -99,6 +100,7 @@ void loop() {
                         screenNeedsFullDraw = true;
                         return;
                     case 2:  // EXTRAS
+                        gs.extrasSelection = 0;
                         gs.currentScreen = EXTRAS_MENU;
                         screenNeedsFullDraw = true;
                         return;
@@ -122,6 +124,25 @@ void loop() {
                 return;
             }
             drawGame();
+            break;
+
+        // =================================================================
+        // DEATH FREEZE — hold the game screen so player sees where they died
+        // =================================================================
+        case DEATH_FREEZE:
+            // Screen stays exactly as it was at moment of death — no redraw
+            if (currentMillis - gs.deathFreezeStartTime >= DEATH_FREEZE_DELAY) {
+                if (gs.score >= 100) {
+                    gs.currentScreen = SPECIAL_DEATH_ANIMATION;
+                    gs.specialDeathStartTime = millis();
+                    screenNeedsFullDraw = true;
+                    specialPromptDrawn = false;
+                } else {
+                    gs.currentScreen = GAME_OVER;
+                    screenNeedsFullDraw = true;
+                }
+                return;
+            }
             break;
 
         // =================================================================
@@ -194,10 +215,66 @@ void loop() {
             break;
 
         // =================================================================
-        // EXTRAS MENU
+        // EXTRAS MENU (with head starts and hold-to-reset)
         // =================================================================
-        case EXTRAS_MENU:
-            if (jumpPressed || menuPressed) {
+        case EXTRAS_MENU: {
+            bool optionsHeld = (digitalRead(OPTIONS_PIN) == LOW);
+
+            if (!resetComplete) {
+                if (optionsHeld) {
+                    if (resetHoldStart == 0) {
+                        resetHoldStart = millis();
+                    } else if (millis() - resetHoldStart >= 5000) {
+                        resetAllData();
+                        resetComplete = true;
+                    }
+                } else {
+                    resetHoldStart = 0;
+                }
+
+                // Navigation
+                if (downPressed) {
+                    gs.extrasSelection = (gs.extrasSelection + 1) % 3;
+                }
+                if (upPressed) {
+                    gs.extrasSelection = (gs.extrasSelection + 2) % 3;
+                }
+
+                // Select head start
+                if (jumpPressed) {
+                    int sel = gs.extrasSelection;
+                    if (sel == 0) {
+                        // None
+                        gs.equippedHeadStart = -1;
+                        saveHatData();
+                    } else {
+                        int hsIdx = sel - 1;  // 0 = lvl 25, 1 = lvl 50
+                        int price = (hsIdx == 0) ? HEAD_START_PRICE_1 : HEAD_START_PRICE_2;
+                        bool owned = (gs.ownedHeadStarts & (1 << hsIdx)) != 0;
+                        bool equipped = (gs.equippedHeadStart == hsIdx);
+
+                        if (equipped) {
+                            // Unequip → back to None
+                            gs.equippedHeadStart = -1;
+                            saveHatData();
+                        } else if (owned) {
+                            // Equip
+                            gs.equippedHeadStart = hsIdx;
+                            saveHatData();
+                        } else if (gs.tokens >= price) {
+                            // Buy and equip
+                            gs.tokens -= price;
+                            gs.ownedHeadStarts |= (1 << hsIdx);
+                            gs.equippedHeadStart = hsIdx;
+                            saveHatData();
+                        }
+                    }
+                }
+            }
+
+            if (menuPressed) {
+                resetHoldStart = 0;
+                resetComplete = false;
                 gs.currentScreen = TITLE_SCREEN;
                 screenNeedsFullDraw = true;
                 lastMenuSelection = -1;
@@ -205,6 +282,7 @@ void loop() {
             }
             drawExtrasMenu();
             break;
+        }
 
         // =================================================================
         // CREDITS

@@ -4,7 +4,7 @@
 #include "hats.h"
 #include "config.h"
 
-#define OBS_CAP_EXTEND 2
+#define OBS_CAP_EXTEND 0
 #define OBS_FULL_W     (OBS_WIDTH + OBS_CAP_EXTEND * 2)
 
 // =============================================================================
@@ -13,13 +13,15 @@
 
 void drawPixelArt(int baseX, int baseY, const uint8_t pixels[][2], int count, uint16_t color) {
     int s = DINO_PIXEL_SCALE;
+    bool rainbow = gs.invincible;
+    uint16_t rainbowCol = rainbow ? RAINBOW[(millis() / 100) % 7] : 0;
     for (int i = 0; i < count; i++) {
         int px = pixels[i][0];
         int py = pixels[i][1];
         int sx = baseX + px * s;
         int sy = baseY + (py - 4) * s;
         if (sx >= 0 && sx + s <= SCR_W && sy >= 0 && sy + s <= SCR_H) {
-            uint16_t c = (py <= 7) ? COL_PLAYER2 : color;
+            uint16_t c = rainbow ? rainbowCol : ((py <= 7) ? COL_PLAYER2 : color);
             tft.fillRect(sx, sy, s, s, c);
         }
     }
@@ -135,7 +137,7 @@ static void drawPlayerDiff(int oldFrame, int oldY, int newFrame, int newY) {
         }
         if (!alreadyThere) {
             if (nsx >= 0 && nsx + s <= SCR_W && nsy >= 0 && nsy + s <= SCR_H) {
-                uint16_t c = (newPx[j][1] <= 7) ? COL_PLAYER2 : bodyColor;
+                uint16_t c = colorChanged ? bodyColor : ((newPx[j][1] <= 7) ? COL_PLAYER2 : bodyColor);
                 tft.fillRect(nsx, nsy, s, s, c);
             }
         }
@@ -201,8 +203,7 @@ void drawGaugeHUD() {
             tft.fillRect(gaugeX + 1, gaugeY + 1, gaugeW - 2, gaugeH - 2, COL_INVINCIBLE);
         }
     } else {
-        int capped = min(gs.gaugeProgress, 5);
-        int fillW = map(capped, 0, 5, 0, gaugeW - 2);
+        int fillW = map(constrain(gs.gaugeProgress, 0, 100), 0, 100, 0, gaugeW - 2);
         if (fillW > 0) {
             tft.fillRect(gaugeX + 1, gaugeY + 1, fillW, gaugeH - 2, COL_GAUGE_FG);
         }
@@ -219,29 +220,7 @@ void drawGaugeHUD() {
 
 static void drawObstacleNoOverdraw(int ox, int topY, int obsH) {
     if (obsH <= 0) return;
-
-    int capH = min(4, obsH);
-    tft.fillRect(ox - OBS_CAP_EXTEND, topY, OBS_CAP_EXTEND, capH, COL_OBS_TOP);
-    tft.fillRect(ox + OBS_WIDTH, topY, OBS_CAP_EXTEND, capH, COL_OBS_TOP);
-
-    tft.drawFastHLine(ox, topY, OBS_WIDTH, COL_OBS_DARK);
-    if (obsH > 1) {
-        tft.drawFastVLine(ox, topY + 1, obsH - 2, COL_OBS_DARK);
-        tft.drawFastVLine(ox + OBS_WIDTH - 1, topY + 1, obsH - 2, COL_OBS_DARK);
-        tft.drawFastHLine(ox, topY + obsH - 1, OBS_WIDTH, COL_OBS_DARK);
-    }
-
-    int capInteriorH = min(3, obsH - 2);
-    if (capInteriorH > 0 && OBS_WIDTH > 2) {
-        tft.fillRect(ox + 1, topY + 1, OBS_WIDTH - 2, capInteriorH, COL_OBS_TOP);
-    }
-
-    int bodyTop = topY + 4;
-    int bodyBottom = topY + obsH - 1;
-    int bodyH = bodyBottom - bodyTop;
-    if (bodyH > 0 && OBS_WIDTH > 2) {
-        tft.fillRect(ox + 1, bodyTop, OBS_WIDTH - 2, bodyH, COL_OBSTACLE);
-    }
+    tft.fillRect(ox, topY, OBS_WIDTH, obsH, COL_OBSTACLE);
 }
 
 // =============================================================================
@@ -365,7 +344,7 @@ void drawTitleScreen() {
         tft.setTextSize(1);
         tft.setTextColor(COL_GRAY, COL_BG);
         tft.setCursor(60, 68);
-        tft.print("The long awaited sequel!");
+        tft.print("The Long Awaited Sequal");
 
         screenNeedsFullDraw = false;
         selChanged = true;
@@ -488,7 +467,7 @@ void drawHatsMenu() {
     // Controls hint
     tft.setTextSize(1);
     tft.setTextColor(COL_GRAY, COL_BG);
-    tft.setCursor(40, 160);
+    tft.setCursor(40, 164);
     tft.print("UP/DN:Navigate  A:Select  B:Back");
 
     lastHatSel = gs.hatMenuSelection;
@@ -552,33 +531,206 @@ void drawGameOver() {
 // =============================================================================
 
 void drawExtrasMenu() {
-    if (!screenNeedsFullDraw) return;
+    static int lastExtrasSel = -1;
+    static int lastTokensDrawn = -1;
+    static uint8_t lastOwnedHS = 0xFF;
+    static int8_t lastEquipHS = -2;
+    static int lastDrawnProgress = -1;
+    static bool lastResetComplete = false;
 
-    tft.fillScreen(COL_BG);
+    // Reset progress bar tracking
+    bool holding = (resetHoldStart > 0 && !resetComplete);
+    int progress = 0;
+    if (holding) {
+        unsigned long held = millis() - resetHoldStart;
+        progress = min((int)(held / 50), 100);
+    }
 
-    tft.setTextSize(2);
-    tft.setTextColor(COL_TITLE, COL_BG);
-    tft.setCursor(100, 20);
-    tft.print("EXTRAS");
+    // === FULL DRAW (screen entry only) ===
+    if (screenNeedsFullDraw) {
+        tft.fillScreen(COL_BG);
 
-    tft.setTextColor(COL_WHITE, COL_BG);
-    tft.setCursor(60, 55);
-    tft.print("High Score: ");
-    tft.setTextColor(COL_SCORE, COL_BG);
-    tft.print(gs.highScore);
+        // Title + tokens
+        tft.setTextSize(2);
+        tft.setTextColor(COL_TITLE, COL_BG);
+        tft.setCursor(20, 6);
+        tft.print("EXTRAS");
 
-    tft.setTextColor(COL_WHITE, COL_BG);
-    tft.setCursor(60, 80);
-    tft.print("Tokens: ");
-    tft.setTextColor(COL_SCORE, COL_BG);
-    tft.print(gs.tokens);
+        tft.setTextColor(COL_SCORE, COL_BG);
+        tft.setCursor(170, 6);
+        tft.print("T:");
+        tft.print(gs.tokens);
 
-    tft.setTextSize(1);
-    tft.setTextColor(COL_GRAY, COL_BG);
-    tft.setCursor(80, 155);
-    tft.print("Press A or B to return");
+        // High score
+        tft.setTextSize(1);
+        tft.setTextColor(COL_GRAY, COL_BG);
+        tft.setCursor(20, 28);
+        tft.print("High Score: ");
+        tft.print(gs.highScore);
 
-    screenNeedsFullDraw = false;
+        // Section label
+        tft.setTextSize(1);
+        tft.setTextColor(COL_TITLE, COL_BG);
+        tft.setCursor(20, 44);
+        tft.print("HEAD START");
+
+        // Reset bar outline (always present)
+        tft.drawRect(60, 138, 200, 12, COL_WHITE);
+
+        // Controls hint
+        tft.setTextSize(1);
+        tft.setTextColor(COL_GRAY, COL_BG);
+        tft.setCursor(20, 156);
+        tft.print("A:Select B:Back  Hold OPT(5s):Reset");
+
+        lastExtrasSel = -1;
+        lastTokensDrawn = -1;
+        lastOwnedHS = 0xFF;
+        lastEquipHS = -2;
+        lastDrawnProgress = -1;
+        lastResetComplete = false;
+        screenNeedsFullDraw = false;
+    }
+
+    // === RESET COMPLETE (one-time overlay) ===
+    if (resetComplete && !lastResetComplete) {
+        tft.fillRect(0, 40, SCR_W, 120, COL_BG);
+        tft.setTextSize(2);
+        tft.setTextColor(COL_GAUGE_FG, COL_BG);
+        tft.setCursor(60, 70);
+        tft.print("DATA CLEARED!");
+        tft.setTextSize(1);
+        tft.setTextColor(COL_GRAY, COL_BG);
+        tft.setCursor(50, 100);
+        tft.print("All progress has been reset");
+
+        // Update token display
+        tft.fillRect(170, 6, 150, 16, COL_BG);
+        tft.setTextSize(2);
+        tft.setTextColor(COL_SCORE, COL_BG);
+        tft.setCursor(170, 6);
+        tft.print("T:");
+        tft.print(gs.tokens);
+
+        // Update high score
+        tft.fillRect(20, 28, 200, 10, COL_BG);
+        tft.setTextSize(1);
+        tft.setTextColor(COL_GRAY, COL_BG);
+        tft.setCursor(20, 28);
+        tft.print("High Score: ");
+        tft.print(gs.highScore);
+
+        lastResetComplete = true;
+        return;
+    }
+    if (resetComplete) {
+        // Only update progress bar area if needed
+        if (progress != lastDrawnProgress) lastDrawnProgress = progress;
+        return;
+    }
+
+    // === INCREMENTAL: Token count ===
+    if (gs.tokens != lastTokensDrawn) {
+        tft.fillRect(170, 6, 150, 16, COL_BG);
+        tft.setTextSize(2);
+        tft.setTextColor(COL_SCORE, COL_BG);
+        tft.setCursor(170, 6);
+        tft.print("T:");
+        tft.print(gs.tokens);
+        lastTokensDrawn = gs.tokens;
+    }
+
+    // === INCREMENTAL: Head start rows ===
+    bool rowsChanged = (gs.extrasSelection != lastExtrasSel ||
+                        gs.ownedHeadStarts != lastOwnedHS ||
+                        gs.equippedHeadStart != lastEquipHS);
+
+    if (rowsChanged) {
+        const char* names[] = {"None", "Level 25", "Level 50"};
+        int prices[] = {0, HEAD_START_PRICE_1, HEAD_START_PRICE_2};
+        int startY = 56;
+        int spacing = 22;
+
+        for (int i = 0; i < 3; i++) {
+            int y = startY + i * spacing;
+            bool selected = (gs.extrasSelection == i);
+            uint16_t bgCol = selected ? 0x18E3 : COL_BG;
+
+            // Clear row
+            tft.fillRect(14, y - 2, 296, 20, COL_BG);
+
+            // Selection indicator
+            if (selected) {
+                tft.fillRect(14, y - 2, 296, 20, bgCol);
+                tft.setTextSize(2);
+                tft.setTextColor(COL_WHITE, bgCol);
+                tft.setCursor(16, y);
+                tft.print(">");
+            }
+
+            // Name
+            tft.setTextSize(2);
+            tft.setTextColor(COL_WHITE, bgCol);
+            tft.setCursor(36, y);
+            tft.print(names[i]);
+
+            // Status (right side)
+            tft.setCursor(190, y);
+            if (i == 0) {
+                // "None" option
+                if (gs.equippedHeadStart == -1) {
+                    tft.setTextColor(COL_TITLE, bgCol);
+                    tft.print("ACTIVE");
+                }
+            } else {
+                int hsIdx = i - 1;
+                bool owned = (gs.ownedHeadStarts & (1 << hsIdx)) != 0;
+                bool equipped = (gs.equippedHeadStart == hsIdx);
+                bool canBuy = (!owned && gs.tokens >= prices[i]);
+
+                if (equipped) {
+                    tft.setTextColor(COL_TITLE, bgCol);
+                    tft.print("ACTIVE");
+                } else if (owned) {
+                    tft.setTextColor(COL_GAUGE_FG, bgCol);
+                    tft.print("OWNED");
+                } else if (canBuy) {
+                    tft.setTextColor(COL_SCORE, bgCol);
+                    tft.print(prices[i]);
+                    tft.print("T BUY");
+                } else {
+                    tft.setTextColor(COL_GRAY, bgCol);
+                    tft.print(prices[i]);
+                    tft.print("T");
+                }
+            }
+        }
+
+        lastExtrasSel = gs.extrasSelection;
+        lastOwnedHS = gs.ownedHeadStarts;
+        lastEquipHS = gs.equippedHeadStart;
+    }
+
+    // === INCREMENTAL: Reset progress bar ===
+    if (progress != lastDrawnProgress) {
+        int barX = 60;
+        int barY = 138;
+        int barW = 200;
+        int barH = 12;
+
+        if (progress > 0) {
+            int fillW = map(progress, 0, 100, 0, barW - 2);
+            uint16_t barCol = (progress > 80) ? 0xF800 : COL_SCORE;
+            if (fillW > 0) {
+                tft.fillRect(barX + 1, barY + 1, fillW, barH - 2, barCol);
+            }
+        } else if (lastDrawnProgress > 0) {
+            // Released — clear bar
+            tft.fillRect(barX + 1, barY + 1, barW - 2, barH - 2, COL_BG);
+        }
+
+        lastDrawnProgress = progress;
+    }
 }
 
 void drawCreditsScreen() {
@@ -601,7 +753,9 @@ void drawCreditsScreen() {
     tft.setTextSize(1);
     tft.setTextColor(COL_GRAY, COL_BG);
     tft.setCursor(60, 115);
-    tft.print("Original: Arduino + OLED");
+    tft.print("Happy Birthday!!!");
+    tft.setCursor(60, 128);
+    tft.print("Feb 14, 26");
 
     tft.setTextColor(COL_GRAY, COL_BG);
     tft.setCursor(80, 155);
